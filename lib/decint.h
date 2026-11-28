@@ -137,6 +137,8 @@ struct th_dec_ctx{
   int                    dct_tokens_count;
   /*The out-of-loop post-processing level.*/
   int                    pp_level;
+  /*Flag: a keyframe was dropped; skip delta frames until next keyframe.*/
+  int                    dropped_keyframe;
   /*The DC scale used for out-of-loop deblocking.*/
   int                    pp_dc_scale[64];
   /*The sharpen modifier used for out-of-loop deringing.*/

@@ -411,6 +411,7 @@ static int oc_dec_init(oc_dec_ctx *_dec,const th_info *_info,
    sizeof(_dec->state.loop_filter_limits));
   oc_dec_accel_init(_dec);
   _dec->pp_level=OC_PP_LEVEL_DISABLED;
+  _dec->dropped_keyframe=0;
   _dec->dc_qis=NULL;
   _dec->variances=NULL;
   _dec->pp_frame_data=NULL;
@@ -2043,6 +2044,14 @@ int th_decode_ctl(th_dec_ctx *_dec,int _req,void *_buf,
     return 0;
   }break;
 #endif
+  case TH_DECCTL_SET_DROPPED_KEYFRAME:{
+    int flag;
+    if(_dec==NULL||_buf==NULL)return TH_EFAULT;
+    if(_buf_sz!=sizeof(int))return TH_EINVAL;
+    flag=*(int *)_buf;
+    _dec->dropped_keyframe=flag;
+    return 0;
+  }break;
   default:return TH_EIMPL;
   }
 }
@@ -2751,8 +2760,23 @@ int th_decode_packetin(th_dec_ctx *_dec,const ogg_packet *_op,
     oc_pack_readinit(&_dec->opb,_op->packet,_op->bytes);
     ret=oc_dec_frame_header_unpack(_dec);
     if(ret<0)return ret;
-    if(_dec->state.frame_type==OC_INTRA_FRAME)oc_dec_mark_all_intra(_dec);
-    else oc_dec_coded_flags_unpack(_dec);
+    /*If a keyframe was dropped, skip decoding delta frames to avoid
+       leaking reference frame data from a previous scene.
+      When a new keyframe arrives, clear the flag and decode normally.*/
+    if(_dec->dropped_keyframe){
+      if(_dec->state.frame_type==OC_INTRA_FRAME){
+        _dec->dropped_keyframe=0;
+        oc_dec_mark_all_intra(_dec);
+      }
+      else{
+        /*Treat delta frame as having no coded blocks; return TH_DUPFRAME.*/
+        _dec->state.ntotal_coded_fragis=0;
+      }
+    }
+    else{
+      if(_dec->state.frame_type==OC_INTRA_FRAME)oc_dec_mark_all_intra(_dec);
+      else oc_dec_coded_flags_unpack(_dec);
+    }
   }
   /*If there have been no reference frames, and we need one, initialize one.*/
   if(_dec->state.frame_type!=OC_INTRA_FRAME&&

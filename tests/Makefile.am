@@ -18,7 +18,8 @@ TESTS_DEC = noop_theora \
 	comment comment_theoradec comment_theora
 
 TESTS_ENC = noop noop_theoraenc \
-	granulepos granulepos_theoraenc granulepos_theora
+	granulepos granulepos_theoraenc granulepos_theora \
+	dropped_keyframe
 
 if THEORA_DISABLE_ENCODE
 TESTS = $(TESTS_DEC)
@@ -68,3 +69,8 @@ granulepos_theoraenc_CFLAGS = $(OGG_CFLAGS)
 granulepos_theora_SOURCES = granulepos_theora.c
 granulepos_theora_LDADD = $(THEORA_LIBS) -lm
 granulepos_theora_CFLAGS = $(OGG_CFLAGS)
+
+# dropped keyframe recovery test
+dropped_keyframe_SOURCES = dropped_keyframe.c
+dropped_keyframe_LDADD = $(THEORAENC_LIBS)
+dropped_keyframe_CFLAGS = $(OGG_CFLAGS)

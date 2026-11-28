@@ -105,6 +105,14 @@ extern "C" {
 #define TH_DECCTL_SET_TELEMETRY_BITS (15)
 /*@}*/
 
+/**Signals that the next expected keyframe was dropped from the stream.
+ * After setting this, any subsequent INTER frames will be treated as
+ *  having no coded blocks, returning #TH_DUPFRAME without modifying
+ *  reference frames, until a new INTRA frame is received.
+ *
+ * \param[in] _buf int: Set to 1 to signal a dropped keyframe.*/
+#define TH_DECCTL_SET_DROPPED_KEYFRAME (17)
+
 
 
 /**A callback function for striped decode.
