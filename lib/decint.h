@@ -120,6 +120,9 @@ struct th_dec_ctx{
      be emitted, reaches 0 when the codec is ready for input, and goes to 1
      when a frame has been processed and a data packet is ready.*/
   int                    packet_state;
+  /*Whether or not the decoder is in a transitional pending state after a seek.
+    When set, non-keyframes are skipped until the next keyframe arrives.*/
+  int                    trans_pending;
   /*Buffer in which to assemble packets.*/
   oc_pack_buf            opb;
   /*Huffman decode trees.*/

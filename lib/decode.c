@@ -411,6 +411,7 @@ static int oc_dec_init(oc_dec_ctx *_dec,const th_info *_info,
    sizeof(_dec->state.loop_filter_limits));
   oc_dec_accel_init(_dec);
   _dec->pp_level=OC_PP_LEVEL_DISABLED;
+  _dec->trans_pending=0;
   _dec->dc_qis=NULL;
   _dec->variances=NULL;
   _dec->pp_frame_data=NULL;
@@ -2006,6 +2007,7 @@ int th_decode_ctl(th_dec_ctx *_dec,int _req,void *_buf,
      -_dec->state.granpos_bias;
     _dec->state.curframe_num=_dec->state.keyframe_num
      +(granpos&(1<<_dec->state.info.keyframe_granule_shift)-1);
+    _dec->trans_pending=1;
     return 0;
   }break;
   case TH_DECCTL_SET_STRIPE_CB:{
@@ -2753,6 +2755,23 @@ int th_decode_packetin(th_dec_ctx *_dec,const ogg_packet *_op,
     if(ret<0)return ret;
     if(_dec->state.frame_type==OC_INTRA_FRAME)oc_dec_mark_all_intra(_dec);
     else oc_dec_coded_flags_unpack(_dec);
+  }
+  /*If we are in a transitional pending state after a seek, skip non-keyframes
+     until the next keyframe arrives.
+    This prevents exposing garbled or old frames while the decoder waits for
+     the reference to be properly re-initialized.*/
+  if(_dec->trans_pending){
+    if(_dec->state.frame_type==OC_INTRA_FRAME){
+      _dec->trans_pending=0;
+    }
+    else{
+      _dec->state.granpos=(_dec->state.keyframe_num+_dec->state.granpos_bias<<
+       _dec->state.info.keyframe_granule_shift)
+       +(_dec->state.curframe_num-_dec->state.keyframe_num);
+      _dec->state.curframe_num++;
+      if(_granpos!=NULL)*_granpos=_dec->state.granpos;
+      return TH_DUPFRAME;
+    }
   }
   /*If there have been no reference frames, and we need one, initialize one.*/
   if(_dec->state.frame_type!=OC_INTRA_FRAME&&
