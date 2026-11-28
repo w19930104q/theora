@@ -653,6 +653,9 @@ struct th_enc_ctx{
   ogg_uint32_t             nqueued_dups;
   /*The number of duplicates emitted for the last frame.*/
   ogg_uint32_t             prev_dup_count;
+  /*The number of data packets emitted so far.
+    Used to assign sequential packet numbers.*/
+  ogg_int64_t              packet_count;
   /*The current speed level.*/
   int                      sp_level;
   /*Whether or not VP3 compatibility mode has been enabled.*/

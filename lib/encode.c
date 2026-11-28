@@ -1204,6 +1204,7 @@ static int oc_enc_init(oc_enc_ctx *_enc,const th_info *_info){
   _enc->dup_count=0;
   _enc->nqueued_dups=0;
   _enc->prev_dup_count=0;
+  _enc->packet_count=3;
   /*Enable speed optimizations up through early skip by default.*/
   _enc->sp_level=OC_SP_LEVEL_EARLY_SKIP;
   /*Disable VP3 compatibility by default.*/
@@ -1319,13 +1320,10 @@ static void oc_enc_compress_frame(oc_enc_ctx *_enc,int _recode){
 /*Set the granule position for the next packet to output based on the current
    internal state.*/
 static void oc_enc_set_granpos(oc_enc_ctx *_enc){
-  unsigned dup_offs;
-  /*Add an offset for the number of duplicate frames we've emitted so far.*/
-  dup_offs=_enc->prev_dup_count-_enc->nqueued_dups;
   /*If the current frame was a keyframe, use it for the high part.*/
   if(_enc->state.frame_type==OC_INTRA_FRAME){
     _enc->state.granpos=(_enc->state.curframe_num+_enc->state.granpos_bias<<
-     _enc->state.info.keyframe_granule_shift)+dup_offs;
+     _enc->state.info.keyframe_granule_shift);
   }
   /*Otherwise use the last keyframe in the high part and put the current frame
      in the low part.*/
@@ -1333,7 +1331,7 @@ static void oc_enc_set_granpos(oc_enc_ctx *_enc){
     _enc->state.granpos=
      (_enc->state.keyframe_num+_enc->state.granpos_bias<<
      _enc->state.info.keyframe_granule_shift)
-     +_enc->state.curframe_num-_enc->state.keyframe_num+dup_offs;
+     +_enc->state.curframe_num-_enc->state.keyframe_num;
   }
 }
 
@@ -1831,7 +1829,7 @@ int th_encode_packetout(th_enc_ctx *_enc,int _last_p,ogg_packet *_op){
   _op->b_o_s=0;
   _op->e_o_s=_last_p;
   oc_enc_set_granpos(_enc);
-  _op->packetno=th_granule_frame(_enc,_enc->state.granpos)+3;
+  _op->packetno=_enc->packet_count++;
   _op->granulepos=_enc->state.granpos;
   if(_last_p)_enc->packet_state=OC_PACKET_DONE;
   return 1+_enc->nqueued_dups;
