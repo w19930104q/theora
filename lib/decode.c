@@ -1997,15 +1997,24 @@ int th_decode_ctl(th_dec_ctx *_dec,int _req,void *_buf,
   }break;
   case TH_DECCTL_SET_GRANPOS:{
     ogg_int64_t granpos;
+    ogg_int64_t old_kf_part;
+    ogg_int64_t new_kf_part;
+    int         shift;
     if(_dec==NULL||_buf==NULL)return TH_EFAULT;
     if(_buf_sz!=sizeof(ogg_int64_t))return TH_EINVAL;
     granpos=*(ogg_int64_t *)_buf;
     if(granpos<0)return TH_EINVAL;
+    shift=_dec->state.info.keyframe_granule_shift;
+    old_kf_part=_dec->state.granpos>>shift;
+    new_kf_part=granpos>>shift;
     _dec->state.granpos=granpos;
-    _dec->state.keyframe_num=(granpos>>_dec->state.info.keyframe_granule_shift)
-     -_dec->state.granpos_bias;
+    _dec->state.keyframe_num=(granpos>>shift)-_dec->state.granpos_bias;
     _dec->state.curframe_num=_dec->state.keyframe_num
-     +(granpos&(1<<_dec->state.info.keyframe_granule_shift)-1);
+     +(granpos&(1<<shift)-1);
+    if(old_kf_part!=new_kf_part){
+      _dec->state.ref_frame_idx[OC_FRAME_GOLD]=-1;
+      _dec->state.ref_frame_idx[OC_FRAME_PREV]=-1;
+    }
     return 0;
   }break;
   case TH_DECCTL_SET_STRIPE_CB:{
@@ -2796,7 +2805,15 @@ int th_decode_packetin(th_dec_ctx *_dec,const ogg_packet *_op,
     _dec->telemetry_frame_bytes=_op->bytes;
 #endif
     if(_dec->state.frame_type==OC_INTRA_FRAME){
-      _dec->state.keyframe_num=_dec->state.curframe_num;
+      if(_dec->state.ref_frame_idx[OC_FRAME_GOLD]<0){
+        int kf_shift=_dec->state.info.keyframe_granule_shift;
+        _dec->state.keyframe_num=
+         (_dec->state.granpos>>kf_shift)-_dec->state.granpos_bias;
+        _dec->state.curframe_num=_dec->state.keyframe_num;
+      }
+      else{
+        _dec->state.keyframe_num=_dec->state.curframe_num;
+      }
 #if defined(HAVE_CAIRO)
       _dec->telemetry_coding_bytes=
        _dec->telemetry_mode_bytes=

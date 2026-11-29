@@ -129,6 +129,15 @@ int          audiobuf_ready=0;
 ogg_int16_t *audiobuf;
 ogg_int64_t  audiobuf_granulepos=0; /* time position of last sample */
 
+/* cross-chapter seek state */
+int          seek_triggered=0;
+int          seek_frames_count=0;
+long         data_start_pos=0;
+long         cross_chapter_pos=0;
+ogg_int64_t  cross_chapter_granpos=0;
+int          post_seek_first_video=0;
+int          post_seek_first_audio=0;
+
 /* audio / video synchronization tracking:
 
 Since this will make it to Google at some point and lots of people
@@ -499,6 +508,7 @@ static int queue_page(ogg_page *page){
   return 0;
 }
 
+
 static void usage(void){
   fprintf(stderr,
           "Usage: player_example <file.ogv>\n"
@@ -506,6 +516,8 @@ static void usage(void){
           "\n"
   );
 }
+
+FILE *infile = NULL;
 
 int main(int argc,char *const *argv){
 
@@ -515,7 +527,7 @@ int main(int argc,char *const *argv){
   int i,j;
   ogg_packet op;
 
-  FILE *infile = stdin;
+  infile = stdin;
 
   int frames = 0;
   int dropped = 0;
@@ -636,6 +648,12 @@ int main(int argc,char *const *argv){
   }
 
   /* and now we have it all.  initialize decoders */
+
+  /* Save the current file position as the start of data pages.
+     This is used for the cross-chapter seek demonstration. */
+  data_start_pos=ftell(infile);
+  fprintf(stderr,"[SEEK-DEMO] data start at file offset %ld\n",data_start_pos);
+
   if(theora_p){
     td=th_decode_alloc(&ti,ts);
     printf("Ogg logical stream %lx is Theora %dx%d %.02f fps",
@@ -733,6 +751,13 @@ int main(int argc,char *const *argv){
         else
           audiobuf_granulepos+=i;
 
+        /* Log first audio buffer granpos after cross-chapter seek */
+        if(post_seek_first_audio && audiobuf_ready){
+          fprintf(stderr,"[SEEK-RESULT] post-seek first audio buffer: granpos=%lld\n",
+           (long long)audiobuf_granulepos);
+          post_seek_first_audio=0;
+        }
+
       }else{
 
         /* no pending audio; is there a pending packet to decode? */
@@ -767,6 +792,16 @@ int main(int argc,char *const *argv){
         if(th_decode_packetin(td,&op,&videobuf_granulepos)==0){
           videobuf_time=th_granule_time(td,videobuf_granulepos);
           frames++;
+
+          /* Log first video frame granpos after cross-chapter seek */
+          if(post_seek_first_video){
+            fprintf(stderr,"\n[SEEK-RESULT] post-seek first video frame: granpos=%lld  granule_time=%.6f  keyframe_part=%lld  delta=%lld\n",
+             (long long)videobuf_granulepos,
+             videobuf_time,
+             (long long)(videobuf_granulepos>>ti.keyframe_granule_shift),
+             (long long)(videobuf_granulepos&((1LL<<ti.keyframe_granule_shift)-1)));
+            post_seek_first_video=0;
+          }
 
           /* is it already too old to be useful?  This is only actually
              useful cosmetically after a SIGSTOP.  Note that we have to
@@ -856,6 +891,64 @@ int main(int argc,char *const *argv){
        (!vorbis_p || audiobuf_ready))stateflag=1;
     /* same if we've run out of input */
     if(feof(infile))stateflag=1;
+
+    /* Cross-chapter seek demonstration:
+       After ~3 seconds of playback, seek back to the beginning.
+       This reproduces the scenario: player drags from end back to previous chapter,
+       where audio recovers first and video lags 2 frames. */
+    if(theora_p && vorbis_p && stateflag && !seek_triggered && data_start_pos>0 && get_time()>2.0){
+      seek_triggered=1;
+      fprintf(stderr,"\n[SEEK-DEMO] triggering cross-chapter seek at playback time %.3f\n",get_time());
+      fprintf(stderr,"[SEEK-DEMO] seeking back to file offset %ld\n",data_start_pos);
+
+      /* Save current granpos as cross-chapter target */
+      cross_chapter_granpos=theora_p ? videobuf_granulepos : audiobuf_granulepos;
+      fprintf(stderr,"[SEEK-DEMO] seek target granpos=%lld  keyframe_part=%lld  delta=%lld\n",
+       (long long)cross_chapter_granpos,
+       (long long)(cross_chapter_granpos>>ti.keyframe_granule_shift),
+       (long long)(cross_chapter_granpos&((1LL<<ti.keyframe_granule_shift)-1)));
+
+      /* Seek file back to data start */
+      fseeko(infile,data_start_pos,SEEK_SET);
+
+      /* Reset Ogg sync layer */
+      ogg_sync_reset(&oy);
+
+      /* Reset Theora stream */
+      if(theora_p){
+        ogg_stream_reset(&to);
+        /* Set the decoder to the target granule position.
+           This is the key call: after our fix, the first decoded keyframe
+           will get the correct granpos aligned to the keyframe baseline. */
+        th_decode_ctl(td,TH_DECCTL_SET_GRANPOS,
+         &cross_chapter_granpos,sizeof(cross_chapter_granpos));
+        fprintf(stderr,"[SEEK-DEMO] TH_DECCTL_SET_GRANPOS(%lld) called\n",
+         (long long)cross_chapter_granpos);
+      }
+
+      /* Reset Vorbis stream */
+      if(vorbis_p){
+        ogg_stream_reset(&vo);
+        vorbis_synthesis_restart(&vd);
+      }
+
+      /* Reset buffer state */
+      videobuf_ready=0;
+      videobuf_granulepos=-1;
+      videobuf_time=0;
+      audiobuf_fill=0;
+      audiobuf_ready=0;
+      audiobuf_granulepos=0;
+      stateflag=0;
+      frames=0;
+      dropped=0;
+
+      /* Mark that we need to log the first video and audio after seek */
+      post_seek_first_video=1;
+      post_seek_first_audio=1;
+
+      fprintf(stderr,"[SEEK-DEMO] decoder reset, resuming decode...\n\n");
+    }
 
   }
 
