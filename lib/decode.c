@@ -2754,6 +2754,18 @@ int th_decode_packetin(th_dec_ctx *_dec,const ogg_packet *_op,
     if(_dec->state.frame_type==OC_INTRA_FRAME)oc_dec_mark_all_intra(_dec);
     else oc_dec_coded_flags_unpack(_dec);
   }
+  /*Validate that inter frames belong to the current keyframe sequence.
+    If a keyframe was dropped from the stream, subsequent inter frames will
+     have a granulepos that references the missing keyframe, which won't match
+     the decoder's internal keyframe number.
+    Reject these packets to prevent corrupting the reference frame buffers
+     with data from the wrong keyframe sequence.*/
+  if(_dec->state.frame_type==OC_INTER_FRAME&&_op->granulepos>=0){
+    ogg_int64_t pkt_keyframe;
+    pkt_keyframe=_op->granulepos>>_dec->state.info.keyframe_granule_shift;
+    if(pkt_keyframe!=_dec->state.keyframe_num+_dec->state.granpos_bias)
+     return TH_EBADPACKET;
+  }
   /*If there have been no reference frames, and we need one, initialize one.*/
   if(_dec->state.frame_type!=OC_INTRA_FRAME&&
    (_dec->state.ref_frame_idx[OC_FRAME_GOLD]<0||
