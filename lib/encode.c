@@ -1658,7 +1658,8 @@ int th_encode_ycbcr_in(th_enc_ctx *_enc,th_ycbcr_buffer _img){
   int             drop;
   /*Step 1: validate parameters.*/
   if(_enc==NULL||_img==NULL)return TH_EFAULT;
-  if(_enc->packet_state==OC_PACKET_DONE)return TH_EINVAL;
+  if(_enc->packet_state>=OC_PACKET_READY)return TH_EINVAL;
+  if(_enc->packet_state==OC_PACKET_EMPTY&&_enc->nqueued_dups>0)return TH_EINVAL;
   if(_enc->rc.twopass&&_enc->rc.twopass_buffer_bytes==0)return TH_EINVAL;
   hdec=!(_enc->state.info.pixel_fmt&1);
   vdec=!(_enc->state.info.pixel_fmt&2);
